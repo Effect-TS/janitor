@@ -48,6 +48,8 @@ export default Alchemy.Stack(
             // The name is ambiguous between account and zone scopes in Cloudflare's catalog.
             { id: "1e13c5124ca64b72b1969a67e8829049" }, // Access: Apps and Policies Write (account)
             "Access: Organizations, Identity Providers, and Groups Read",
+            // Binds the CLIPROXY Workers VPC Service while PR_REVIEW_AI_VIA_VPC or CHAT_AI_VIA_VPC is on.
+            "Connectivity Directory Bind",
           ],
         },
         {
