@@ -134,15 +134,18 @@ The Settings panel shows the model and effort the deployment runs with.
 
 ### A private endpoint over Workers VPC
 
-The CLI proxy at `https://cliproxy.service.prod.ops.effectful.co/v1` isn't on the public internet. The Worker reaches it through a Workers VPC binding, `CLIPROXY`, to the VPC Service `service-gateway-prod`, which carries requests over a Cloudflare Tunnel to the private service gateway. The infra repository creates that VPC Service in the same Cloudflare account; janitor only looks it up by name when it deploys. Each model request goes to the binding with its full URL, so the URL's host still picks the service behind the gateway, and `PR_REVIEW_AI_API_URL` and `PR_REVIEW_AI_API_KEY` stay as they are. The sandbox never sees the binding.
+An endpoint that isn't on the public internet, such as a CLI proxy behind a private gateway, can be reached through a Workers VPC binding. The Worker binds it as `VPC` to a VPC Service that carries requests over a Cloudflare Tunnel to the gateway. The infra repository creates that VPC Service in the same Cloudflare account; janitor only looks it up by name when it deploys. A model whose endpoint's host is listed in `VPC_HOSTS`, or is a subdomain of one, sends each request to the binding with its full URL, so the URL's host still picks the service behind the gateway. Every other endpoint uses the open internet. The sandbox never sees the binding.
 
-| Setting                | Default | Meaning                                                                      |
-| ---------------------- | ------- | ---------------------------------------------------------------------------- |
-| `PR_REVIEW_AI_VIA_VPC` | `false` | Send model calls through the `CLIPROXY` binding instead of the open internet |
+| Setting       | Default | Meaning                                                            |
+| ------------- | ------- | ------------------------------------------------------------------ |
+| `VPC_SERVICE` | none    | The name of the Workers VPC Service to bind                        |
+| `VPC_HOSTS`   | none    | Comma-separated hosts reached through it, each with its subdomains |
 
-The Worker declares `CLIPROXY` only while PR review is on and `PR_REVIEW_AI_VIA_VPC` is set, or the chat bot is on and `CHAT_AI_VIA_VPC` is set. While it's declared, the deploy needs the VPC Service to exist, and the Cloudflare API token needs the Connectivity Directory Bind permission; a deploy without either fails. A deployment that sets neither flag needs neither.
+Set both or neither: one without the other fails the deploy. Neither has a default, so a deployment without them has no binding and routes nothing through Workers VPC. Set them in Infisical (project `janitor`, environment `production`), like the endpoint settings; a blank value counts as unset. The Worker reads both at init, so the deployed Worker routes by the same list it was deployed with.
 
-To switch to the CLI proxy, make sure the VPC Service exists, then set `PR_REVIEW_AI_API_URL`, `PR_REVIEW_AI_API_KEY`, `PR_REVIEW_AI_MODEL` and `PR_REVIEW_AI_VIA_VPC=true` together and deploy. To switch back, restore the previous endpoint settings, set `PR_REVIEW_AI_VIA_VPC=false` and deploy.
+The Worker declares `VPC` only while PR review is on and `PR_REVIEW_AI_API_URL` is on a `VPC_HOSTS` host, or the chat bot is on and `CHAT_AI_API_URL` is. While it's declared, the deploy needs the VPC Service to exist, and the Cloudflare API token needs the Connectivity Directory Bind permission; a deploy without either fails. A deployment that routes neither endpoint through it needs neither.
+
+To switch to a private endpoint, make sure the VPC Service exists and `VPC_SERVICE` and `VPC_HOSTS` cover its host, then set `PR_REVIEW_AI_API_URL`, `PR_REVIEW_AI_API_KEY` and `PR_REVIEW_AI_MODEL` together and deploy. To switch back, restore the previous endpoint settings and deploy.
 
 ### Limits and sandbox capacity
 
@@ -207,7 +210,7 @@ If the run failed within seconds and the logs say "PR review sandbox has no cont
 
 ### Provider errors
 
-The check run says "Incomplete review" and "the review stopped on a provider error", and the logs say "The PR review model failed", with the error category and the endpoint's HTTP status. `InternalProviderError` is a 5xx from the endpoint. HTTP 530 is Cloudflare's own error for a host the Worker can't resolve or reach: check that `PR_REVIEW_AI_API_URL` resolves in public DNS, or set `PR_REVIEW_AI_VIA_VPC` if it's the CLI proxy. Through `CLIPROXY`, a 5xx comes from the tunnel, the private gateway or the CLI proxy behind it: check that the tunnel is healthy and the CLI proxy is up. A call that fails with "the Worker has no CLIPROXY binding" means the Worker was deployed without the binding; deploy again with the flag set. `AuthenticationError` points at `PR_REVIEW_AI_API_KEY`, `QuotaExhaustedError` at the key's credit limit, and `InvalidRequestError` at `PR_REVIEW_AI_MODEL` or `PR_REVIEW_AI_REASONING_EFFORT`.
+The check run says "Incomplete review" and "the review stopped on a provider error", and the logs say "The PR review model failed", with the error category and the endpoint's HTTP status. `InternalProviderError` is a 5xx from the endpoint. HTTP 530 is Cloudflare's own error for a host the Worker can't resolve or reach: check that `PR_REVIEW_AI_API_URL` resolves in public DNS, or, for a private endpoint, that `VPC_HOSTS` lists its host. Through the `VPC` binding, a 5xx comes from the tunnel, the private gateway or the service behind it: check that the tunnel is healthy and the service is up. A call that fails with "the Worker has no VPC binding" means the endpoint is on a `VPC_HOSTS` host but the Worker was deployed without the binding; deploy again. `AuthenticationError` points at `PR_REVIEW_AI_API_KEY`, `QuotaExhaustedError` at the key's credit limit, and `InvalidRequestError` at `PR_REVIEW_AI_MODEL` or `PR_REVIEW_AI_REASONING_EFFORT`.
 
 ### Unavailable deployment
 

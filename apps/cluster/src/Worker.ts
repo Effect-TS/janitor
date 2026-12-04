@@ -124,7 +124,7 @@ import {
   ReviewWorkspace,
   ReviewWorkspaceLive,
 } from "./PullRequestReview/Sandbox/WorkspaceObject.ts"
-import { type CliProxyFetcher, cliProxyBinding } from "./CliProxy.ts"
+import { type Vpc, type VpcFetcher, vpcBinding, vpcSettings } from "./Vpc.ts"
 import { ChatModelsLayer } from "./Chat/Agent.ts"
 import {
   chatBotGate,
@@ -202,9 +202,9 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
     const webPort = yield* Config.Int("JANITOR_LOCAL_WEB_PORT").pipe(Config.withDefault(1337))
     const target = yield* deployment
     const access = yield* Access.declare({ dev, domain: target.domain, stage: target.stage })
-    // The CLI proxy's Workers VPC Service, bound as `CLIPROXY` only while
-    // PR review or the chat bot is set to reach its model through it.
-    const cliProxy = yield* cliProxyBinding
+    // The private service gateway's Workers VPC Service, bound as `VPC` only
+    // while PR review's or the chat bot's endpoint is behind it.
+    const vpc = yield* vpcBinding
 
     // A deploy leaves the local audience empty and declares no simulated
     // identity, so the runtime fallback that admits header-less requests has
@@ -238,7 +238,7 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
         LOCAL_DEV_AUDIENCE: localDev?.audience ?? "",
         // Platform callbacks return to the browser at this origin.
         PUBLIC_ORIGIN: dev ? `http://localhost:${webPort}` : `https://${target.domain}`,
-        ...cliProxy,
+        ...vpc,
       },
       dev: {
         port: localPort,
@@ -292,6 +292,9 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
     // PR review reads its settings later, in the cluster layer; reading them
     // here is what binds them.
     yield* pullRequestReviewInit
+    // `VPC_SERVICE` and `VPC_HOSTS`, read here so the deployed Worker has
+    // them: the models route by `VPC_HOSTS` at runtime.
+    const vpcRouting = yield* vpcSettings
     // The chat bot is off for the whole deployment until `CHAT_AI_API_URL` and
     // `CHAT_AI_API_KEY` are set; until then no other chat setting is read, and
     // no chat sandbox, egress entrypoint or session is bound.
@@ -409,12 +412,16 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
         : undefined
     const publicOrigin =
       typeof liveEnvironment.PUBLIC_ORIGIN === "string" ? liveEnvironment.PUBLIC_ORIGIN : ""
-    // Present only while a model goes through Workers VPC; see the bind phase.
-    const cliProxy = liveEnvironment.CLIPROXY as CliProxyFetcher | undefined
+    // The `VPC_HOSTS` models reach through the `VPC` binding, which is
+    // present only while one of their endpoints is on them; see the bind phase.
+    const vpc: Vpc = {
+      hosts: Option.match(vpcRouting, { onNone: () => [], onSome: ({ hosts }) => hosts }),
+      binding: liveEnvironment.VPC as VpcFetcher | undefined,
+    }
     let notifyOutbox: Effect.Effect<void> = Effect.void
     const ChatLayer = chatBot
       ? ChatSessionLayer.pipe(
-          Layer.provide(ChatModelsLayer(cliProxy)),
+          Layer.provide(ChatModelsLayer(vpc)),
           // The reply gate asks Jev with labeling's OpenRouter key.
           Layer.provide(ReplyGate.decisionModel({ apiKey: ai.apiKey, model: chatGate })),
           Layer.provide(
@@ -468,7 +475,7 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
       ChatLayer,
       PullRequestReviewRunLayer.pipe(
         Layer.provide(RunPublisherLayer),
-        Layer.provide(ReviewAgentLayer.pipe(Layer.provide(ReviewModelLayer(cliProxy)))),
+        Layer.provide(ReviewAgentLayer.pipe(Layer.provide(ReviewModelLayer(vpc)))),
       ),
     ).pipe(
       Layer.provideMerge(

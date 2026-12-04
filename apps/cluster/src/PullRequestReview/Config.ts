@@ -34,8 +34,6 @@ export interface PullRequestReviewConfig {
   readonly model: string
   /** `PR_REVIEW_AI_REASONING_EFFORT`: the model's reasoning effort. */
   readonly reasoningEffort: ReasoningEffort
-  /** `PR_REVIEW_AI_VIA_VPC`: reach the endpoint through the CLI proxy's Workers VPC binding. */
-  readonly viaVpc: boolean
   /** `PR_REVIEW_RUN_DEADLINE_SECONDS`: when a run is interrupted, counted from its first start and across resumes. */
   readonly runDeadline: Duration.Duration
   /** `PR_REVIEW_WRAP_UP_AFTER_SECONDS`: when the agent is told to wrap up, counted the same way. */
@@ -118,6 +116,12 @@ export const sandboxCommandTimeout: Config.Config<Duration.Duration> = seconds(
 
 const apiUrl = Config.option(Config.NonEmptyString("PR_REVIEW_AI_API_URL"))
 
+/**
+ * `PR_REVIEW_AI_API_URL` alone, for the deploy: an endpoint on a
+ * `VPC_HOSTS` host makes the Worker declare its `VPC` binding.
+ */
+export const pullRequestReviewApiUrl: Config.Config<Option.Option<string>> = apiUrl
+
 const apiKey = Config.option(Config.Redacted("PR_REVIEW_AI_API_KEY"))
 
 /**
@@ -137,15 +141,6 @@ const reasoningEffort = Config.schema(ReasoningEffort, "PR_REVIEW_AI_REASONING_E
 )
 
 /**
- * `PR_REVIEW_AI_VIA_VPC`: send model calls through the Worker's `CLIPROXY`
- * Workers VPC binding instead of the open internet. Read when the Worker
- * deploys too, which binds `CLIPROXY` only while this is on.
- */
-export const pullRequestReviewViaVpc: Config.Config<boolean> = Config.Boolean(
-  "PR_REVIEW_AI_VIA_VPC",
-).pipe(Config.withDefault(false))
-
-/**
  * What the web app shows about the deployment: whether PR review is
  * available, and the model and effort it runs on.
  */
@@ -160,7 +155,6 @@ export const pullRequestReviewConfig: Config.Config<PullRequestReviewConfig> = C
   apiKey,
   model,
   reasoningEffort,
-  viaVpc: pullRequestReviewViaVpc,
   runDeadline: seconds("PR_REVIEW_RUN_DEADLINE_SECONDS", 900),
   wrapUpAfter: seconds("PR_REVIEW_WRAP_UP_AFTER_SECONDS", 600),
   commandTimeout: sandboxCommandTimeout,

@@ -35,7 +35,7 @@ import {
 import { checkDuplicate, type EarlierThread } from "@janitor/domain/PullRequestReview/Threads"
 import { loopExit, makeCommitBoundary, startLoop } from "../AgentLoop.ts"
 import { invalidModel, type ModelLayer, openAiCompatibleModel } from "../AgentModel.ts"
-import type { CliProxyFetcher } from "../CliProxy.ts"
+import type { Vpc } from "../Vpc.ts"
 import {
   type LoopEnd,
   type LoopRecord,
@@ -62,16 +62,16 @@ export { executorOptions } from "./Sandbox/ExecutorOptions.ts"
 
 /**
  * The PR review model through an OpenAI-compatible chat completions endpoint
- * (EFF-1929). With `PR_REVIEW_AI_VIA_VPC` its requests go through the
- * `CLIPROXY` Workers VPC binding instead of the open internet. Without the
+ * (EFF-1929). An endpoint on a `VPC_HOSTS` host goes through the `VPC`
+ * Workers VPC binding instead of the open internet. Without the
  * endpoint's URL and key PR review is off, so no run ever calls it. Invalid
  * PR review settings fail the model's calls, never the cluster labeling shares.
  */
-export const ReviewModelLayer = (cliProxy: CliProxyFetcher | undefined): ModelLayer =>
+export const ReviewModelLayer = (vpc: Vpc): ModelLayer =>
   Layer.unwrap(
     Effect.match(pullRequestReviewConfig, {
       onFailure: (error) => invalidModel(error, "invalid PR review settings"),
-      onSuccess: (config) => openAiCompatibleModel(config, cliProxy),
+      onSuccess: (config) => openAiCompatibleModel(config, vpc),
     }),
   )
 
