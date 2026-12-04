@@ -35,6 +35,7 @@ import {
 import { checkDuplicate, type EarlierThread } from "@janitor/domain/PullRequestReview/Threads"
 import { loopExit, makeCommitBoundary, startLoop } from "../AgentLoop.ts"
 import { invalidModel, type ModelLayer, openAiCompatibleModel } from "../AgentModel.ts"
+import type { CliProxyFetcher } from "../CliProxy.ts"
 import {
   type LoopEnd,
   type LoopRecord,
@@ -44,7 +45,6 @@ import {
 } from "./Agent.ts"
 import { pullRequestReviewConfig } from "./Config.ts"
 import { earlierThread, makeActors, rootComment } from "./EarlierThreads.ts"
-import type { TailnetEgressNamespace } from "./TailnetEgress/TailnetEgressClient.ts"
 import type * as ReviewGitHub from "./GitHub.ts"
 
 /**
@@ -62,16 +62,16 @@ export { executorOptions } from "./Sandbox/ExecutorOptions.ts"
 
 /**
  * The PR review model through an OpenAI-compatible chat completions endpoint
- * (EFF-1929). With `PR_REVIEW_AI_VIA_TAILNET` its requests go through the
- * tailnet egress DO instead of the open internet. Without the endpoint's URL
- * and key PR review is off, so no run ever calls it. Invalid PR review
- * settings fail the model's calls, never the cluster labeling shares.
+ * (EFF-1929). With `PR_REVIEW_AI_VIA_VPC` its requests go through the
+ * `CLIPROXY` Workers VPC binding instead of the open internet. Without the
+ * endpoint's URL and key PR review is off, so no run ever calls it. Invalid
+ * PR review settings fail the model's calls, never the cluster labeling shares.
  */
-export const ReviewModelLayer = (egress: TailnetEgressNamespace): ModelLayer =>
+export const ReviewModelLayer = (cliProxy: CliProxyFetcher | undefined): ModelLayer =>
   Layer.unwrap(
     Effect.match(pullRequestReviewConfig, {
       onFailure: (error) => invalidModel(error, "invalid PR review settings"),
-      onSuccess: (config) => openAiCompatibleModel(config, egress),
+      onSuccess: (config) => openAiCompatibleModel(config, cliProxy),
     }),
   )
 

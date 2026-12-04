@@ -9,11 +9,8 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import * as Stream from "effect/Stream"
+import type { CliProxyFetcher } from "./CliProxy.ts"
 import type { ReasoningEffort } from "./PullRequestReview/Config.ts"
-import {
-  type TailnetEgressNamespace,
-  tailnetFetch,
-} from "./PullRequestReview/TailnetEgress/TailnetEgressClient.ts"
 
 /**
  * An agent's model through an OpenAI-compatible chat completions endpoint
@@ -33,36 +30,48 @@ export interface OpenAiCompatibleModel {
   readonly reasoningEffort: ReasoningEffort
   /** Request priority processing when enabled for this agent. */
   readonly serviceTier?: "priority"
-  /** Reach the endpoint through the tailnet egress container instead of the open internet. */
-  readonly viaTailnet: boolean
+  /** Reach the endpoint through the CLI proxy's Workers VPC binding instead of the open internet. */
+  readonly viaVpc: boolean
 }
 
 /**
- * The fetch client with each request's `fetch` pinned to the tailnet egress
- * DO, as `WorkspaceClient` pins the executor's. Providing `FetchHttpClient.Fetch`
- * to the layer instead isn't enough: the Worker shares `FetchHttpClient.layer`
- * across its layers, so its client is built once with the global fetch.
+ * The fetch client with each request's `fetch` pinned to the `CLIPROXY`
+ * binding, as `WorkspaceClient` pins the executor's. Providing
+ * `FetchHttpClient.Fetch` to the layer instead isn't enough: the Worker shares
+ * `FetchHttpClient.layer` across its layers, so its client is built once with
+ * the global fetch.
  */
-const tailnetHttpClient = (egress: TailnetEgressNamespace): Layer.Layer<HttpClient.HttpClient> =>
+const vpcHttpClient = (cliProxy: CliProxyFetcher): Layer.Layer<HttpClient.HttpClient> =>
   Layer.effect(
     HttpClient.HttpClient,
     Effect.map(
       HttpClient.HttpClient,
       HttpClient.transform((effect) =>
-        Effect.provideService(effect, FetchHttpClient.Fetch, tailnetFetch(egress)),
+        Effect.provideService(effect, FetchHttpClient.Fetch, (input, init) =>
+          cliProxy.fetch(input, init),
+        ),
       ),
     ),
   ).pipe(Layer.provide(FetchHttpClient.layer))
 
 /**
  * The model with its own HTTP client: the executor's is pinned to the
- * sandbox. With `viaTailnet` its requests go through the tailnet egress DO.
+ * sandbox. With `viaVpc` its requests, full URL included, go to the
+ * `CLIPROXY` binding; without the binding every call dies.
  */
 export const openAiCompatibleModel = (
   settings: OpenAiCompatibleModel,
-  egress: TailnetEgressNamespace,
-): ModelLayer =>
-  OpenAiLanguageModel.model(settings.model, {
+  cliProxy: CliProxyFetcher | undefined,
+): ModelLayer => {
+  if (settings.viaVpc && cliProxy === undefined) {
+    return invalidModel(
+      new Error(
+        "The model is set to go through Workers VPC, but the Worker has no CLIPROXY binding",
+      ),
+      settings.model,
+    )
+  }
+  return OpenAiLanguageModel.model(settings.model, {
     reasoning_effort: settings.reasoningEffort,
     service_tier: settings.serviceTier,
   }).pipe(
@@ -72,8 +81,11 @@ export const openAiCompatibleModel = (
         apiKey: Option.getOrUndefined(settings.apiKey),
       }),
     ),
-    Layer.provide(settings.viaTailnet ? tailnetHttpClient(egress) : FetchHttpClient.layer),
+    Layer.provide(
+      settings.viaVpc && cliProxy !== undefined ? vpcHttpClient(cliProxy) : FetchHttpClient.layer,
+    ),
   )
+}
 
 /**
  * A model for settings that didn't parse: every call dies with `error`,
