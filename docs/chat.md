@@ -38,18 +38,17 @@ The bot is off for the whole deployment until `CHAT_AI_API_URL` and `CHAT_AI_API
 
 ### Model and credit limit
 
-Turns call an OpenAI-compatible chat completions endpoint, the same mechanism as PR review's with a key of its own. Set `CHAT_AI_API_URL` to the endpoint's base URL, the part before `/chat/completions`, and `CHAT_AI_API_KEY` to its key, both in Infisical (project `janitor`). Without both, the bot is off.
+Turns call an OpenAI-compatible chat completions endpoint, the same mechanism as PR review's with a key of its own. Set `CHAT_AI_API_URL` to the endpoint's base URL, the part before `/chat/completions`, and `CHAT_AI_API_KEY` to its key, both in Infisical (project `janitor`). Without both, the bot is off. An endpoint on a `VPC_HOSTS` host goes through the Workers VPC binding, as PR review's does ([A private endpoint over Workers VPC](pr-review.md#a-private-endpoint-over-workers-vpc)).
 
 Chat turns and their sub-agents request OpenAI priority processing with `service_tier: "priority"`. The endpoint and model must support this tier; provider priority pricing applies. PR review and the reply gate are unchanged.
 
-| Setting                    | Default              | Meaning                                                                                     |
-| -------------------------- | -------------------- | ------------------------------------------------------------------------------------------- |
-| `CHAT_AI_MODEL`            | `openai/gpt-6-astra` | The model turns run on, as the endpoint names it, in a thread `/model` hasn't changed       |
-| `CHAT_AI_SUBAGENT_MODEL`   | the turn's model     | The model sub-agents run on                                                                 |
-| `CHAT_AI_REASONING_EFFORT` | `medium`             | Sent as `reasoning_effort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`      |
-| `CHAT_AI_VIA_VPC`          | `false`              | Send model calls through the `CLIPROXY` Workers VPC binding, as `PR_REVIEW_AI_VIA_VPC` does |
-| `CHAT_GATE_MODEL`          | `typesafe/jev-1.13`  | The reply gate's model on OpenRouter, called with labeling's `OPENROUTER_API_KEY`           |
-| `PUBLIC_ORIGIN`            | none                 | The web app's origin, for the status message's transcript link                              |
+| Setting                    | Default              | Meaning                                                                                |
+| -------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `CHAT_AI_MODEL`            | `openai/gpt-6-astra` | The model turns run on, as the endpoint names it, in a thread `/model` hasn't changed  |
+| `CHAT_AI_SUBAGENT_MODEL`   | the turn's model     | The model sub-agents run on                                                            |
+| `CHAT_AI_REASONING_EFFORT` | `medium`             | Sent as `reasoning_effort`: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `CHAT_GATE_MODEL`          | `typesafe/jev-1.13`  | The reply gate's model on OpenRouter, called with labeling's `OPENROUTER_API_KEY`      |
+| `PUBLIC_ORIGIN`            | none                 | The web app's origin, for the status message's transcript link                         |
 
 The reply gate has an eval set, `apps/cluster/scripts/chat-gate-eval-cases.ts`: real Slack and Discord threads (pseudonymised) and handwritten ones, each with the verdict the gate should reach on its newest message. `node apps/cluster/scripts/chat-gate-eval.ts` replays it through the real gate with `OPENROUTER_API_KEY` and reports the misses, a threshold sweep and drift from production. Rerun it when the prompt, model or threshold changes, and add a case whenever the gate gets a message wrong (EFF-3137).
 

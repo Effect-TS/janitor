@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import type * as Redacted from "effect/Redacted"
 import * as Stream from "effect/Stream"
-import type { CliProxyFetcher } from "./CliProxy.ts"
+import { isVpcUrl, type Vpc, type VpcFetcher } from "./Vpc.ts"
 import type { ReasoningEffort } from "./PullRequestReview/Config.ts"
 
 /**
@@ -30,25 +30,23 @@ export interface OpenAiCompatibleModel {
   readonly reasoningEffort: ReasoningEffort
   /** Request priority processing when enabled for this agent. */
   readonly serviceTier?: "priority"
-  /** Reach the endpoint through the CLI proxy's Workers VPC binding instead of the open internet. */
-  readonly viaVpc: boolean
 }
 
 /**
- * The fetch client with each request's `fetch` pinned to the `CLIPROXY`
+ * The fetch client with each request's `fetch` pinned to the `VPC`
  * binding, as `WorkspaceClient` pins the executor's. Providing
  * `FetchHttpClient.Fetch` to the layer instead isn't enough: the Worker shares
  * `FetchHttpClient.layer` across its layers, so its client is built once with
  * the global fetch.
  */
-const vpcHttpClient = (cliProxy: CliProxyFetcher): Layer.Layer<HttpClient.HttpClient> =>
+const vpcHttpClient = (vpc: VpcFetcher): Layer.Layer<HttpClient.HttpClient> =>
   Layer.effect(
     HttpClient.HttpClient,
     Effect.map(
       HttpClient.HttpClient,
       HttpClient.transform((effect) =>
         Effect.provideService(effect, FetchHttpClient.Fetch, (input, init) =>
-          cliProxy.fetch(input, init),
+          vpc.fetch(input, init),
         ),
       ),
     ),
@@ -56,18 +54,16 @@ const vpcHttpClient = (cliProxy: CliProxyFetcher): Layer.Layer<HttpClient.HttpCl
 
 /**
  * The model with its own HTTP client: the executor's is pinned to the
- * sandbox. With `viaVpc` its requests, full URL included, go to the
- * `CLIPROXY` binding; without the binding every call dies.
+ * sandbox. An endpoint on a `VPC_HOSTS` host is reached through the `VPC`
+ * binding, full URL included; without the binding every call dies rather
+ * than trying the open internet, where the host doesn't exist. Every other
+ * endpoint uses the open internet.
  */
-export const openAiCompatibleModel = (
-  settings: OpenAiCompatibleModel,
-  cliProxy: CliProxyFetcher | undefined,
-): ModelLayer => {
-  if (settings.viaVpc && cliProxy === undefined) {
+export const openAiCompatibleModel = (settings: OpenAiCompatibleModel, vpc: Vpc): ModelLayer => {
+  const viaVpc = Option.exists(settings.apiUrl, (url) => isVpcUrl(vpc.hosts, url))
+  if (viaVpc && vpc.binding === undefined) {
     return invalidModel(
-      new Error(
-        "The model is set to go through Workers VPC, but the Worker has no CLIPROXY binding",
-      ),
+      new Error("The model's endpoint is behind Workers VPC, but the Worker has no VPC binding"),
       settings.model,
     )
   }
@@ -82,7 +78,7 @@ export const openAiCompatibleModel = (
       }),
     ),
     Layer.provide(
-      settings.viaVpc && cliProxy !== undefined ? vpcHttpClient(cliProxy) : FetchHttpClient.layer,
+      viaVpc && vpc.binding !== undefined ? vpcHttpClient(vpc.binding) : FetchHttpClient.layer,
     ),
   )
 }

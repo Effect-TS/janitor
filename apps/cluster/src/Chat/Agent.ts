@@ -23,7 +23,7 @@ import {
   startLoop,
 } from "../AgentLoop.ts"
 import { invalidModel, type ModelLayer, openAiCompatibleModel } from "../AgentModel.ts"
-import type { CliProxyFetcher } from "../CliProxy.ts"
+import type { Vpc } from "../Vpc.ts"
 import { chatModelConfig } from "./Config.ts"
 import { type AttachFileParameters, ChatTools } from "./ReplyFiles.ts"
 
@@ -305,7 +305,7 @@ export const ChatAgentLayer: Layer.Layer<ChatAgent, never, ChatModels> = Layer.e
  * with `CHAT_AI_MODEL` the default and sub-agents on `CHAT_AI_SUBAGENT_MODEL`
  * when it is set. Invalid chat settings fail every model's calls.
  */
-export const ChatModelsLayer = (cliProxy: CliProxyFetcher | undefined): Layer.Layer<ChatModels> =>
+export const ChatModelsLayer = (vpc: Vpc): Layer.Layer<ChatModels> =>
   Layer.effect(
     ChatModels,
     Effect.match(chatModelConfig, {
@@ -321,7 +321,7 @@ export const ChatModelsLayer = (cliProxy: CliProxyFetcher | undefined): Layer.La
           layer: (name) =>
             openAiCompatibleModel(
               { ...config, model: name, serviceTier: "priority" as const },
-              cliProxy,
+              vpc,
             ),
         }),
     }),
