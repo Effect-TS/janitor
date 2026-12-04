@@ -193,6 +193,14 @@ export const chatBotGate: Config.Config<boolean> = Config.all({
   apiKey: chatAiApiKey,
 }).pipe(Config.map(({ apiUrl, apiKey }) => Option.isSome(apiUrl) && Option.isSome(apiKey)))
 
+/**
+ * `CHAT_AI_VIA_VPC`: send model calls through the Worker's `CLIPROXY`
+ * Workers VPC binding, as `PR_REVIEW_AI_VIA_VPC` does for PR review.
+ */
+export const chatAiViaVpc: Config.Config<boolean> = Config.Boolean("CHAT_AI_VIA_VPC").pipe(
+  Config.withDefault(false),
+)
+
 export const DEFAULT_CHAT_MODEL = "openai/gpt-6-astra"
 
 /** The default reply gate model: Jev, as labeling uses (ADR 0013). */
@@ -212,8 +220,8 @@ export const chatModelConfig = Config.all({
   reasoningEffort: Config.schema(ReasoningEffort, "CHAT_AI_REASONING_EFFORT").pipe(
     Config.withDefault("medium" as const),
   ),
-  /** `CHAT_AI_VIA_TAILNET`: reach the endpoint through the tailnet egress container. */
-  viaTailnet: Config.Boolean("CHAT_AI_VIA_TAILNET").pipe(Config.withDefault(false)),
+  /** `CHAT_AI_VIA_VPC`: reach the endpoint through the CLI proxy's Workers VPC binding. */
+  viaVpc: chatAiViaVpc,
 })
 
 /** `CHAT_GATE_MODEL`: the reply gate's decision model on OpenRouter. */

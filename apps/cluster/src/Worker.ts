@@ -124,7 +124,7 @@ import {
   ReviewWorkspace,
   ReviewWorkspaceLive,
 } from "./PullRequestReview/Sandbox/WorkspaceObject.ts"
-import type { TailnetEgressNamespace } from "./PullRequestReview/TailnetEgress/TailnetEgressClient.ts"
+import { type CliProxyFetcher, cliProxyBinding } from "./CliProxy.ts"
 import { ChatModelsLayer } from "./Chat/Agent.ts"
 import {
   chatBotGate,
@@ -166,10 +166,6 @@ import {
   ChatWorkspaceLive,
   exportChatEgress,
 } from "./Chat/Sandbox/WorkspaceObject.ts"
-import {
-  TailnetEgress,
-  TailnetEgressLive,
-} from "./PullRequestReview/TailnetEgress/TailnetEgressObject.ts"
 
 /** The hostname both Workers serve. The website Worker owns the domain. */
 const ZONE = "effectful.co"
@@ -206,6 +202,9 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
     const webPort = yield* Config.Int("JANITOR_LOCAL_WEB_PORT").pipe(Config.withDefault(1337))
     const target = yield* deployment
     const access = yield* Access.declare({ dev, domain: target.domain, stage: target.stage })
+    // The CLI proxy's Workers VPC Service, bound as `CLIPROXY` only while
+    // PR review or the chat bot is set to reach its model through it.
+    const cliProxy = yield* cliProxyBinding
 
     // A deploy leaves the local audience empty and declares no simulated
     // identity, so the runtime fallback that admits header-less requests has
@@ -239,6 +238,7 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
         LOCAL_DEV_AUDIENCE: localDev?.audience ?? "",
         // Platform callbacks return to the browser at this origin.
         PUBLIC_ORIGIN: dev ? `http://localhost:${webPort}` : `https://${target.domain}`,
+        ...cliProxy,
       },
       dev: {
         port: localPort,
@@ -393,8 +393,6 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
     const mcpCredentialObjects = yield* McpCredentialObject.pipe(
       Effect.provide(McpCredentialLive.pipe(Layer.provide(FetchHttpClient.layer))),
     )
-    // The PR review model's way onto the tailnet, when PR_REVIEW_AI_VIA_TAILNET is on.
-    yield* TailnetEgress.pipe(Effect.provide(TailnetEgressLive))
     const GitHubTransportLayer = GitHubTransport.layer.pipe(
       Layer.provideMerge(GitHubAuthLayer),
       Layer.provideMerge(GitHubBudget.layer),
@@ -411,14 +409,12 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
         : undefined
     const publicOrigin =
       typeof liveEnvironment.PUBLIC_ORIGIN === "string" ? liveEnvironment.PUBLIC_ORIGIN : ""
+    // Present only while a model goes through Workers VPC; see the bind phase.
+    const cliProxy = liveEnvironment.CLIPROXY as CliProxyFetcher | undefined
     let notifyOutbox: Effect.Effect<void> = Effect.void
     const ChatLayer = chatBot
       ? ChatSessionLayer.pipe(
-          Layer.provide(
-            ChatModelsLayer(
-              liveEnvironment.PullRequestReviewTailnetEgress as TailnetEgressNamespace,
-            ),
-          ),
+          Layer.provide(ChatModelsLayer(cliProxy)),
           // The reply gate asks Jev with labeling's OpenRouter key.
           Layer.provide(ReplyGate.decisionModel({ apiKey: ai.apiKey, model: chatGate })),
           Layer.provide(
@@ -472,15 +468,7 @@ export default class ClusterWorker extends Cloudflare.Worker<ClusterWorker>()(
       ChatLayer,
       PullRequestReviewRunLayer.pipe(
         Layer.provide(RunPublisherLayer),
-        Layer.provide(
-          ReviewAgentLayer.pipe(
-            Layer.provide(
-              ReviewModelLayer(
-                liveEnvironment.PullRequestReviewTailnetEgress as TailnetEgressNamespace,
-              ),
-            ),
-          ),
-        ),
+        Layer.provide(ReviewAgentLayer.pipe(Layer.provide(ReviewModelLayer(cliProxy)))),
       ),
     ).pipe(
       Layer.provideMerge(
