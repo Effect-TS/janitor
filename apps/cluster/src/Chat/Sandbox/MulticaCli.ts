@@ -4,7 +4,7 @@
  * is copied from the same tag: bump both together with
  * `vp run chat:multica-skill` after changing the version and checksum here.
  */
-export const MULTICA_CLI_VERSION = "0.14.1"
+export const MULTICA_CLI_VERSION = "0.15.0"
 
 /** SHA-256 of `multica-cli-<version>-linux-amd64.tar.gz`, from the release's `checksums.txt`. */
-export const MULTICA_CLI_SHA256 = "48969c8b75d12e8d833288286e4aaf0b51b234d8d52fdca1c1f3441c37751920"
+export const MULTICA_CLI_SHA256 = "76bc8c7d12d272103516e3a9baae6cda901d1b6807f2066f86c2c5c0b7c73519"
