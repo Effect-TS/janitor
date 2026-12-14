@@ -69,8 +69,6 @@ export interface ChatAcquireInput {
   readonly fresh: boolean
   /** The pool's generation for this grant; a destroy for an older one is ignored. */
   readonly generation: number
-  /** The Multica workspace the sandbox's CLI acts in. */
-  readonly multicaWorkspaceId: string
   /** How long to keep retrying a start that found no container instance, in milliseconds. */
   readonly startBudget: number
   /** The warm window, in milliseconds: the container's inactivity timeout. */
@@ -173,7 +171,7 @@ export const makeChatWorkspace = Effect.fnUntraced(function* (state: ChatWorkspa
           .fetch("http://container/provision", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(provisionRequest(input.multicaWorkspaceId, provisioned)),
+            body: JSON.stringify(provisionRequest(provisioned)),
           })
         return response.status
       }).pipe(

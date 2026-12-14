@@ -173,7 +173,6 @@ export class ChatSandboxes extends Context.Service<
                     turnId,
                     fresh: grant.fresh,
                     generation: grant.generation,
-                    multicaWorkspaceId: config.multicaWorkspaceId,
                     startBudget: Duration.toMillis(Duration.fromInputUnsafe(startBudget)),
                     warmFor: Duration.toMillis(config.warmFor),
                   }),

@@ -15,7 +15,6 @@ const TOKENS: Record<string, GitHubTokens> = {
   "effect-ts": { read: "ghs_read_effect", write: "ghs_write_effect" },
   "effectful-tech": { read: "ghs_read_effectful", write: "ghs_write_effectful" },
 }
-const MULTICA_TOKEN = "mul_janitor"
 const BROWSER_RUN = "https://browser-run.internal"
 
 /**
@@ -58,7 +57,6 @@ const makeEgress = (
   sessionId: "slack/T1/C1/1730000000.000100",
   turnId: "turn-1",
   githubTokens: (owner) => Effect.succeed(TOKENS[owner.toLowerCase()]),
-  multicaToken: Effect.succeed(MULTICA_TOKEN),
   // Answers with what it ran, so a test sees the action, its options and the body unchanged.
   browserRun: {
     quickAction: async (action, options) =>
@@ -508,16 +506,6 @@ const table: ReadonlyArray<Row> = [
     expected: "refused",
   },
 
-  // Multica: the Janitor PAT on every path
-  { name: "multica", method: "GET", url: "https://api.multica.ai/api/issues", expected: "multica" },
-  {
-    name: "multica",
-    method: "POST",
-    url: "https://api.multica.ai/api/issues/1/comments",
-    body: encoder.encode(JSON.stringify({ content: "hi" })),
-    expected: "multica",
-  },
-
   // Browser Run: exact Quick Actions on its internal host, answered by the binding
   {
     name: "browser run",
@@ -583,17 +571,10 @@ const table: ReadonlyArray<Row> = [
 
   // Everything else: no credential
   { name: "web", method: "GET", url: "https://example.com/", expected: "anonymous" },
-  { name: "multica web", method: "GET", url: "https://multica.ai/", expected: "anonymous" },
   {
     name: "lookalike host",
     method: "GET",
     url: `https://api.github.com.evil.example${E}/pulls`,
-    expected: "anonymous",
-  },
-  {
-    name: "lookalike host",
-    method: "GET",
-    url: "https://api.multica.ai.evil.example/api/issues",
     expected: "anonymous",
   },
   {
@@ -609,7 +590,6 @@ const LABELS: ReadonlyArray<readonly [label: string, token: string]> = [
   ["write:Effect-TS", TOKENS["effect-ts"]!.write],
   ["read:Effectful-Tech", TOKENS["effectful-tech"]!.read],
   ["write:Effectful-Tech", TOKENS["effectful-tech"]!.write],
-  ["multica", MULTICA_TOKEN],
 ]
 
 /** Names the credential on a forwarded request: Basic for git on `github.com`, Bearer elsewhere. */
@@ -687,7 +667,7 @@ describe("chat egress proxy", () => {
     expectOutcomes(table),
   )
 
-  it.effect("never forwards a container-supplied Authorization to GitHub or Multica", () =>
+  it.effect("never forwards a container-supplied Authorization to GitHub or other hosts", () =>
     Effect.gen(function* () {
       const secret = "ghp_from_the_container"
       const sent: ReadonlyArray<readonly [Row, string]> = [
@@ -715,9 +695,9 @@ describe("chat egress proxy", () => {
         ],
         [
           {
-            name: "multica",
+            name: "external host",
             method: "GET",
-            url: "https://api.multica.ai/api/issues",
+            url: "https://example.com/api/issues",
             expected: "",
           },
           `Bearer ${secret}`,

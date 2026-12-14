@@ -12,14 +12,12 @@ import { ChatSkills } from "../../../src/Chat/Sandbox/Skills.ts"
 import { makeState } from "../Sandbox/support.ts"
 
 const GITHUB = "https://api.github.com/repos/Effect-TS/effect/pulls"
-const MULTICA = "https://api.multica.ai/api/issues"
 const FAR = Date.UTC(2100, 0, 1)
 
 const acquireInput = {
   sessionId: "slack/T1/C1/1700000000.000100",
   fresh: true,
   generation: 1,
-  multicaWorkspaceId: "workspace",
   startBudget: 60_000,
   warmFor: 1_800_000,
 }
@@ -34,12 +32,7 @@ const setup = (app: BotApp, browserRun?: BrowserRun) =>
   Effect.gen(function* () {
     const state = makeState()
     const workspace = yield* makeChatWorkspace(state).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(ChatCredentials, { app, multicaToken: "mul_janitor" }),
-          ChatSkills.bundled,
-        ),
-      ),
+      Effect.provide(Layer.mergeAll(Layer.succeed(ChatCredentials, { app }), ChatSkills.empty)),
     )
     const context = () =>
       makeEgressContext(
@@ -67,29 +60,24 @@ const setup = (app: BotApp, browserRun?: BrowserRun) =>
   })
 
 describe("chat egress credential lifecycle", () => {
-  it.effect(
-    "a sandbox left running after its turn reaches GitHub and Multica with no credential",
-    () =>
-      Effect.gen(function* () {
-        const { workspace, send } = yield* setup({
-          mint: (org) =>
-            Effect.succeed(
-              org === "Effect-TS"
-                ? { read: "ghs_read", write: "ghs_write", expiresAt: FAR }
-                : undefined,
-            ),
-          revoke: () => Effect.void,
-        })
-        yield* workspace.acquire(acquireInput)
-        const during = [yield* send(GITHUB), yield* send(MULTICA)]
-        yield* workspace.release(acquireInput.generation)
-        const after = [yield* send(GITHUB), yield* send(MULTICA)]
+  it.effect("a sandbox left running after its turn reaches GitHub with no credential", () =>
+    Effect.gen(function* () {
+      const { workspace, send } = yield* setup({
+        mint: (org) =>
+          Effect.succeed(
+            org === "Effect-TS"
+              ? { read: "ghs_read", write: "ghs_write", expiresAt: FAR }
+              : undefined,
+          ),
+        revoke: () => Effect.void,
+      })
+      yield* workspace.acquire(acquireInput)
+      const during = yield* send(GITHUB)
+      yield* workspace.release(acquireInput.generation)
+      const after = yield* send(GITHUB)
 
-        assert.deepStrictEqual(
-          { during, after },
-          { during: ["Bearer ghs_read", "Bearer mul_janitor"], after: [null, null] },
-        )
-      }),
+      assert.deepStrictEqual({ during, after }, { during: "Bearer ghs_read", after: null })
+    }),
   )
 
   it.effect("a sandbox left running after its turn can't run Browser Run Quick Actions", () =>

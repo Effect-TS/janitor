@@ -52,7 +52,7 @@ import {
   promptText,
 } from "./Agent.ts"
 import { ChatMcpServers } from "./McpServers.ts"
-import { chatMulticaWorkspaceId, chatSessionConfig } from "./Config.ts"
+import { chatSessionConfig } from "./Config.ts"
 import { GATE_CONTEXT, GATE_PASS, ReplyGate } from "./Gate.ts"
 import { ChatKillSwitch, type KillSwitchState } from "./KillSwitch.ts"
 import { address, attachmentSource, sessionKey } from "./Message.ts"
@@ -879,7 +879,6 @@ const ChatSessionEntityLayer = ChatSession.toLayer(
         const wrapUpAt = startedAt + Duration.toMillis(config.wrapUpAfter)
         if (now >= deadline) return { status: "deadline" } satisfies TurnEnd
 
-        const multicaWorkspaceId = yield* Effect.orDie(chatMulticaWorkspaceId)
         const history = yield* storage.history(resumed)
         const pending = yield* storage.undelivered
         yield* Effect.addFinalizer(() =>
@@ -920,8 +919,6 @@ const ChatSessionEntityLayer = ChatSession.toLayer(
           model: turn.model ?? agent.model,
           instructions: systemPrompt({
             audience: running.thread.platform === "slack" ? "slack" : "discord",
-            multicaWorkspaceId,
-            multicaWorkspaceSlug: config.multicaWorkspaceSlug,
           }),
           executor: sandbox.executor,
           history,

@@ -26,8 +26,7 @@ import {
  *   and the old one revoked.
  * - `stop` (at release) ends the grant at once and revokes every token. A
  *   mint still in flight for it is revoked when it lands, never handed out.
- *   Between turns GitHub gets no credential, Multica gets no PAT, and
- *   Browser Run runs nothing.
+ *   Between turns GitHub gets no credential and Browser Run is unavailable.
  *
  * Tokens live only in memory: never in storage, logs or errors. If the
  * object restarts mid-turn, the turn's tokens are minted again on first use,
@@ -42,7 +41,6 @@ const RepositorySchema = Schema.Struct({ owner: Schema.String, name: Schema.Stri
 /** What the egress entrypoint asks its workspace. */
 export const EgressQuery = Schema.Union([
   Schema.Struct({ op: Schema.Literal("tokens"), owner: Schema.String }),
-  Schema.Struct({ op: Schema.Literal("multica") }),
   /** Whether the grant's turn still holds the sandbox. */
   Schema.Struct({ op: Schema.Literal("held") }),
   Schema.Struct({ op: Schema.Literal("repository"), repository: RepositorySchema }),
@@ -110,8 +108,6 @@ const botOrg = (owner: string) => BOT_ORGS.find((org) => org.toLowerCase() === o
 
 export const makeEgressSession = Effect.fnUntraced(function* (credentials: {
   readonly app: BotApp | undefined
-  /** `CHAT_MULTICA_TOKEN`, or empty when unset. */
-  readonly multicaToken: string
 }) {
   const { app } = credentials
   /** Serializes minting with `start` and `stop`'s revocations. */
@@ -344,7 +340,7 @@ export const makeEgressSession = Effect.fnUntraced(function* (credentials: {
 
   /**
    * The turn holding `generation` ended. The grant ends at once, so no
-   * request gets a token or the PAT from here on; the revocations wait for a
+   * request gets a token from here on; the revocations wait for a
    * mint in flight, which then revokes its own result.
    */
   const stop = (generation: number) =>
@@ -354,20 +350,12 @@ export const makeEgressSession = Effect.fnUntraced(function* (credentials: {
       return locked(revokeAll)
     })
 
-  /** The Janitor PAT, for the turn holding `generation` only. */
-  const multica = (generation: number) =>
-    Effect.sync(() =>
-      credentials.multicaToken !== "" && generation === active ? credentials.multicaToken : null,
-    )
-
   /** Answers one control request from the egress entrypoint. */
   const answer = (query: EgressQuery, generation: number): Effect.Effect<EgressAnswer> => {
     const run = (): Effect.Effect<unknown, LookupFailed> => {
       switch (query.op) {
         case "tokens":
           return tokens(query.owner, generation).pipe(Effect.map((held) => held ?? null))
-        case "multica":
-          return multica(generation)
         case "held":
           return Effect.sync(() => generation === active)
         case "repository":

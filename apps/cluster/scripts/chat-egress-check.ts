@@ -3,8 +3,7 @@
  * (EFF-3017), until the chat session Entity (EFF-3018) can drive a real turn.
  * Dev-only: nothing in the Worker imports it.
  *
- * It runs the shipped pieces in Node, against the real GitHub and
- * api.multica.ai:
+ * It runs the shipped pieces in Node, against GitHub.
  *
  * - the chat workspace, with a stand-in container, mints the dev bot App's
  *   tokens at acquire and revokes them at release;
@@ -14,13 +13,13 @@
  *
  * A local reverse proxy stands in for Cloudflare's intercept:
  * `http://127.0.0.1:<port>/<host>/<path>` is `https://<host>/<path>` as the
- * container would send it. Real `git` and `multica` go through it, and the
+ * container would send it. Real `git` goes through it, and the
  * REST calls `gh` would make are sent to it directly.
  *
  * It pushes a branch to the sandbox, opens a pull request, merges it and
  * deletes the branch. Needs `CHAT_GITHUB_APP_ID`,
- * `CHAT_GITHUB_APP_PRIVATE_KEY` and `CHAT_MULTICA_TOKEN` in the environment
- * (Infisical `janitor/development`), and `git` and `multica` on the PATH:
+ * `CHAT_GITHUB_APP_PRIVATE_KEY` in the environment
+ * (Infisical `janitor/development`), and `git` on the PATH:
  *
  *   node apps/cluster/scripts/chat-egress-check.ts
  *
@@ -37,8 +36,7 @@ import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Redacted from "effect/Redacted"
-import { chatEgressSecrets, chatMulticaWorkspaceId } from "../src/Chat/Config.ts"
+import { chatEgressSecrets } from "../src/Chat/Config.ts"
 import { ChatCredentials } from "../src/Chat/Egress/BotApp.ts"
 import { makeEgressContext } from "../src/Chat/Egress/Client.ts"
 import { handleChatEgress, type GitHubTokens } from "../src/Chat/Egress/Egress.ts"
@@ -99,18 +97,14 @@ const state: ChatWorkspaceState = {
 }
 
 const secrets = await Effect.runPromise(chatEgressSecrets)
-if (Option.isNone(secrets.app) || Option.isNone(secrets.multicaToken)) {
-  console.error(
-    "CHAT_GITHUB_APP_ID, CHAT_GITHUB_APP_PRIVATE_KEY and CHAT_MULTICA_TOKEN are required",
-  )
+if (Option.isNone(secrets.app)) {
+  console.error("CHAT_GITHUB_APP_ID and CHAT_GITHUB_APP_PRIVATE_KEY are required")
   process.exit(2)
 }
-const multicaToken = Redacted.value(secrets.multicaToken.value)
-const multicaWorkspaceId = await Effect.runPromise(chatMulticaWorkspaceId)
 
 const workspace = await Effect.runPromise(
   makeChatWorkspace(state).pipe(
-    Effect.provide(Layer.mergeAll(ChatCredentials.layerFrom(secrets), ChatSkills.bundled)),
+    Effect.provide(Layer.mergeAll(ChatCredentials.layerFrom(secrets), ChatSkills.empty)),
     Effect.provide(FetchHttpClient.layer),
   ),
 )
@@ -128,7 +122,6 @@ const credentialOf = (request: Request) => {
   const authorization = request.headers.get("authorization")
   if (authorization === null) return "none"
   if (authorization === CONTAINER_AUTHORIZATION) return "CONTAINER'S OWN"
-  if (authorization === `Bearer ${multicaToken}`) return "multica"
   const token = authorization.startsWith("Basic ")
     ? atob(authorization.slice(6)).replace(/^x-access-token:/, "")
     : authorization.replace(/^Bearer /, "")
@@ -306,29 +299,6 @@ const api = async (method: string, path: string, body?: unknown) => {
   return { status: response.status, text, json: () => JSON.parse(text) as Record<string, unknown> }
 }
 
-/** `multica issue list` through the proxy, with the placeholder token the sandbox sets. */
-const multicaIssueList = async () => {
-  // From the scratch directory: the CLI looks for daemon task markers upward from its cwd.
-  const result = await exec("multica", ["issue", "list", "--output", "json"], {
-    cwd: scratch,
-    env: {
-      ...cleanEnv,
-      MULTICA_SERVER_URL: via("api.multica.ai"),
-      MULTICA_TOKEN: "mul_placeholder",
-      MULTICA_WORKSPACE_ID: multicaWorkspaceId,
-    },
-  })
-  let detail = result.stderr.trim().split("\n").slice(-2).join(" | ")
-  try {
-    const parsed = JSON.parse(result.stdout) as unknown
-    const issues = Array.isArray(parsed)
-      ? parsed
-      : ((parsed as { issues?: Array<unknown> }).issues ?? [])
-    detail = `exit ${result.status}, ${issues.length} issues listed`
-  } catch {}
-  return { worked: result.status === 0, detail }
-}
-
 const stamp = new Date()
   .toISOString()
   .replace(/[-:.TZ]/g, "")
@@ -343,7 +313,6 @@ try {
       turnId: "egress-check",
       fresh: true,
       generation: GENERATION,
-      multicaWorkspaceId,
       startBudget: 60_000,
       warmFor: 600_000,
     }),
@@ -405,8 +374,6 @@ try {
     return { worked: response.status === 204, detail: `${response.status}` }
   })
 
-  await run("multica issue list", "works", multicaIssueList)
-
   await run("push to main", "refused", async () => {
     await git(["fetch", "--quiet", "origin", "main"])
     await git(["checkout", "--quiet", "-B", "main", "origin/main"])
@@ -438,7 +405,6 @@ await run(
   "uncredentialed",
   async () => await git(["ls-remote", "origin", "main"]),
 )
-await run("after release: multica issue list", "uncredentialed", multicaIssueList)
 
 /** Asks GitHub directly whether the revoked tokens still work. */
 const revoked = await Promise.all(
