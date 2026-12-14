@@ -3,7 +3,6 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
-import { MULTICA_SKILL_FILES, MULTICA_SKILL_NAME } from "../../../src/Chat/Sandbox/MulticaSkill.ts"
 import {
   ChatSkills,
   MAX_SKILLS_BYTES,
@@ -14,7 +13,6 @@ import {
 
 const REPOSITORY = "Effect-TS/janitor-skills"
 const SHA = "d".repeat(40)
-const MULTICA = { name: MULTICA_SKILL_NAME, files: MULTICA_SKILL_FILES }
 const TRIAGE = "---\nname: triage\ndescription: Triage new issues\n---\n"
 const TRIAGE_FILES: ReadonlyArray<RepositoryFile> = [
   { path: ".agents/skills/triage/SKILL.md", content: TRIAGE },
@@ -78,7 +76,7 @@ const provisioned = (
 const configured = { CHAT_SKILLS_REPOSITORY: REPOSITORY }
 
 describe("chat sandbox skills", () => {
-  it.effect("without a skills repository, the sandbox gets only multica-platform", () =>
+  it.effect("without a skills repository, the sandbox gets no skills", () =>
     Effect.gen(function* () {
       const { skills } = yield* provisioned(
         {},
@@ -87,19 +85,19 @@ describe("chat sandbox skills", () => {
           readDirectory: () => Effect.die("GitHub was read"),
         }),
       )
-      assert.deepStrictEqual(skills, [MULTICA])
+      assert.deepStrictEqual(skills, [])
     }),
   )
 
   it.effect("the sandbox gets the repository's skills at the logged SHA", () =>
     Effect.gen(function* () {
       const { skills, logs } = yield* provisioned(configured)
-      assert.deepStrictEqual(skills, [MULTICA, TRIAGE_SKILL])
+      assert.deepStrictEqual(skills, [TRIAGE_SKILL])
       assert.isTrue(logs.some(({ line }) => line.includes(REPOSITORY) && line.includes(SHA)))
     }),
   )
 
-  it.effect("a failed read falls back to multica-platform and logs a warning", () =>
+  it.effect("a failed read returns no skills and logs a warning", () =>
     Effect.gen(function* () {
       const { skills, warned } = yield* provisioned(
         configured,
@@ -107,12 +105,12 @@ describe("chat sandbox skills", () => {
           readDirectory: () => Effect.fail(new SkillsReadError({ reason: "rate limited" })),
         }),
       )
-      assert.deepStrictEqual(skills, [MULTICA])
+      assert.deepStrictEqual(skills, [])
       assert.isTrue(warned(REPOSITORY))
     }),
   )
 
-  it.effect("skills over the size cap fall back to multica-platform", () =>
+  it.effect("skills over the size cap are skipped", () =>
     Effect.gen(function* () {
       const { skills, warned } = yield* provisioned(
         configured,
@@ -121,7 +119,7 @@ describe("chat sandbox skills", () => {
           { path: ".agents/skills/triage/big.md", content: "x".repeat(MAX_SKILLS_BYTES) },
         ]),
       )
-      assert.deepStrictEqual(skills, [MULTICA])
+      assert.deepStrictEqual(skills, [])
       assert.isTrue(warned(REPOSITORY))
     }),
   )
@@ -133,13 +131,11 @@ describe("chat sandbox skills", () => {
         github([
           ...TRIAGE_FILES,
           { path: ".agents/skills/README.md", content: "the skills" },
-          { path: ".agents/skills/multica-platform/SKILL.md", content: "an older CLI" },
           { path: ".agents/skills/Bad_Name/SKILL.md", content: "bad name" },
           { path: ".agents/skills/notes/README.md", content: "no SKILL.md" },
         ]),
       )
-      assert.deepStrictEqual(skills, [MULTICA, TRIAGE_SKILL])
-      assert.isTrue(warned("multica-platform"))
+      assert.deepStrictEqual(skills, [TRIAGE_SKILL])
       assert.isTrue(warned("Bad_Name"))
       assert.isTrue(warned("notes"))
     }),
@@ -155,7 +151,7 @@ describe("chat sandbox skills", () => {
         }),
         2,
       )
-      assert.deepStrictEqual(skills, [MULTICA, TRIAGE_SKILL])
+      assert.deepStrictEqual(skills, [TRIAGE_SKILL])
       assert.strictEqual(reads, 1)
     }),
   )

@@ -18,10 +18,7 @@ import type { ChatEgressSecrets } from "../Config.ts"
 import type { GitHubTokens } from "./Egress.ts"
 
 /**
- * The chat bot's credentials (EFF-3017): its own GitHub App, separate from
- * janitor's, and the Janitor user's Multica PAT. Both are optional, so the
- * deployment runs before they exist: without the App, GitHub gets no
- * credential; without the PAT, Multica gets none.
+ * The chat bot's credentials (EFF-3017): its own GitHub App, separate from janitor's.
  */
 
 /** An org's two installation tokens, and when the first of them expires, in epoch milliseconds. */
@@ -58,12 +55,9 @@ export class ChatCredentials extends Context.Service<
   ChatCredentials,
   {
     readonly app: BotApp | undefined
-    /** `CHAT_MULTICA_TOKEN`, or empty when unset. */
-    readonly multicaToken: string
   }
 >()("@janitor/cluster/Chat/Egress/ChatCredentials") {
-  /** No App and no PAT: GitHub and Multica get no credential. */
-  static readonly disabled = Layer.succeed(ChatCredentials, { app: undefined, multicaToken: "" })
+  static readonly disabled = Layer.succeed(ChatCredentials, { app: undefined })
 
   static readonly layerFrom = (
     secrets: ChatEgressSecrets,
@@ -71,15 +65,11 @@ export class ChatCredentials extends Context.Service<
     Layer.effect(
       ChatCredentials,
       Effect.gen(function* () {
-        const multicaToken = Option.match(secrets.multicaToken, {
-          onNone: () => "",
-          onSome: Redacted.value,
-        })
-        if (Option.isNone(secrets.app)) return { app: undefined, multicaToken }
+        if (Option.isNone(secrets.app)) return { app: undefined }
         // An unusable private key is a deployment defect, not a runtime condition.
         const auth = yield* GitHubAppAuth.make(secrets.app.value).pipe(Effect.orDie)
         const app = yield* makeBotApp(auth)
-        return { app, multicaToken }
+        return { app }
       }),
     )
 }

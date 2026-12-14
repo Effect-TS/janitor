@@ -11,19 +11,13 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { GitHubAppAuth } from "../../GitHub/AppAuth.ts"
 import { chatSkillsConfig, type ChatSkillsSettings } from "../Config.ts"
-import { MULTICA_SKILL_FILES, MULTICA_SKILL_NAME } from "./MulticaSkill.ts"
 import { Skill } from "./Provision.ts"
 
 /**
- * The chat bot's skills (EFF-3085): the bundled `multica-platform`, plus the
- * skills in a GitHub repository named in config, read through janitor's App.
+ * The chat bot loads skills from a GitHub repository named in config, read through janitor's App.
  * Each sandbox is provisioned with the skills at the commit the configured
  * ref points to when it is acquired, so a deployment changes its bot's
  * skills by merging to that repository, without redeploying janitor.
- *
- * `multica-platform` describes the CLI baked into the image, so it is always
- * there and a repository skill of the same name is dropped. A repository that
- * can't be read never stops a turn: the sandbox gets `multica-platform` only.
  */
 
 /** The most file content a repository's skills may hold, in bytes. */
@@ -204,17 +198,13 @@ const tooLarge = new SkillsReadError({
   reason: `the skills are over ${MAX_SKILLS_FILES} files or ${MAX_SKILLS_BYTES} bytes`,
 })
 
-/** The skill bundled with janitor, pinned to the sandbox image's CLI. */
-export const MULTICA_SKILL: Skill = { name: MULTICA_SKILL_NAME, files: MULTICA_SKILL_FILES }
-
 const decodeSkill = Schema.decodeUnknownOption(Skill)
 
 const encoder = new TextEncoder()
 
 /**
  * The skills in `files`, one per folder directly under `directory` that holds
- * a `SKILL.md`. A folder that isn't a valid skill, or is named after
- * `multica-platform`, is skipped with a warning; files directly in
+ * a `SKILL.md`. A folder that isn't a valid skill is skipped with a warning. Files directly in
  * `directory` are not skills and are left out.
  */
 const collectSkills = (directory: string, files: ReadonlyArray<RepositoryFile>) =>
@@ -237,10 +227,6 @@ const collectSkills = (directory: string, files: ReadonlyArray<RepositoryFile>) 
     for (const [name, folder] of folders) {
       const skipped = (reason: string) =>
         Effect.logWarning(`Skipped the chat skill ${name}: ${reason}`)
-      if (name === MULTICA_SKILL_NAME) {
-        yield* skipped("the bundled multica-platform skill takes its name")
-        continue
-      }
       if (!folder.some((file) => file.path === "SKILL.md")) {
         yield* skipped("it has no SKILL.md")
         continue
@@ -258,13 +244,12 @@ const collectSkills = (directory: string, files: ReadonlyArray<RepositoryFile>) 
 export class ChatSkills extends Context.Service<
   ChatSkills,
   {
-    /** The skills to provision a sandbox with, `multica-platform` first. Never fails. */
+    /** The skills to provision a sandbox with. Never fails. */
     readonly load: Effect.Effect<ReadonlyArray<Skill>>
   }
 >()("@janitor/cluster/Chat/Sandbox/Skills/ChatSkills") {
-  /** No skills repository: every sandbox gets `multica-platform` only. */
-  static readonly bundled: Layer.Layer<ChatSkills> = Layer.succeed(ChatSkills, {
-    load: Effect.succeed([MULTICA_SKILL]),
+  static readonly empty: Layer.Layer<ChatSkills> = Layer.succeed(ChatSkills, {
+    load: Effect.succeed([]),
   })
 
   static readonly layerFrom = (
@@ -273,7 +258,7 @@ export class ChatSkills extends Context.Service<
     Layer.effect(
       ChatSkills,
       Effect.gen(function* () {
-        if (Option.isNone(settings)) return { load: Effect.succeed([MULTICA_SKILL]) }
+        if (Option.isNone(settings)) return { load: Effect.succeed([]) }
         const { repository, directory } = settings.value
         const ref = Option.getOrUndefined(settings.value.ref)
         const github = yield* SkillsGitHub
@@ -294,15 +279,15 @@ export class ChatSkills extends Context.Service<
               skills: skills.map((skill) => skill.name).join(","),
             }),
           )
-          return [MULTICA_SKILL, ...skills]
+          return skills
         }).pipe(
           Effect.catch((error) =>
             Effect.as(
               Effect.logWarning(
-                "The chat skills repository couldn't be read; provisioning multica-platform only",
+                "The chat skills repository couldn't be read; continuing without skills",
                 error.reason,
               ).pipe(Effect.annotateLogs({ repository })),
-              [MULTICA_SKILL],
+              [],
             ),
           ),
         )

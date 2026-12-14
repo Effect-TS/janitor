@@ -17,7 +17,6 @@ import { REVIEW_IMAGE, trustInterceptCa } from "../../PullRequestReview/Sandbox/
 import { chatCommandTimeout, chatSandboxMaxInstances } from "../Config.ts"
 import { ChatSandbox } from "./ChatSandbox.ts"
 import { makeChatContainerApp } from "./ContainerApp.ts"
-import { MULTICA_CLI_SHA256, MULTICA_CLI_VERSION } from "./MulticaCli.ts"
 import { readWorkspaceFile } from "./Files.ts"
 import { applyProvision } from "./Provision.ts"
 
@@ -40,14 +39,12 @@ const BUN_VERSION = "1.4.4"
 const DENO_VERSION = "2.9.6"
 
 /**
- * PR review's image, plus `gh`, the pinned `multica` CLI (its checksum
- * verified), bun and deno. No nix: the model installs anything else it needs.
+ * PR review's image plus `gh`, bun and deno.
  */
 const chatImage = (commandTimeout: Duration.Duration) => `
 ${REVIEW_IMAGE}
 ENV HOME=${HOME}
 RUN curl -fsSL https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz | tar -xz -C /tmp && mv /tmp/gh_${GH_VERSION}_linux_amd64/bin/gh /usr/local/bin/gh && rm -rf /tmp/gh_${GH_VERSION}_linux_amd64
-RUN curl -fsSLo /tmp/multica.tar.gz https://github.com/multica-ai/multica/releases/download/v${MULTICA_CLI_VERSION}/multica-cli-${MULTICA_CLI_VERSION}-linux-amd64.tar.gz && echo "${MULTICA_CLI_SHA256}  /tmp/multica.tar.gz" | sha256sum -c - && tar -xzf /tmp/multica.tar.gz -C /usr/local/bin multica && rm /tmp/multica.tar.gz
 RUN npm install -g --no-audit --no-fund bun@${BUN_VERSION} deno@${DENO_VERSION}
 ENV CHAT_COMMAND_TIMEOUT_SECONDS=${String(Duration.toSeconds(commandTimeout))}
 `
@@ -112,7 +109,6 @@ export default ChatSandbox.make(
                 request,
                 env: process.env,
                 home: process.env.HOME ?? HOME,
-                workspace: WORKSPACE_DIRECTORY,
               }),
             ),
           ),

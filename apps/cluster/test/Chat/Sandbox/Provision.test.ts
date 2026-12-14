@@ -13,7 +13,8 @@ import {
 
 describe("chat sandbox provisioning", () => {
   it("sets the git author and committer to Effect Bot", () => {
-    assert.include(sandboxEnvironment("workspace"), {
+    assert.deepStrictEqual(sandboxEnvironment(), {
+      GH_TOKEN: "placeholder",
       GIT_AUTHOR_NAME: "Effect Bot",
       GIT_AUTHOR_EMAIL: "tech-ops@effectful.co",
       GIT_COMMITTER_NAME: "Effect Bot",
@@ -30,7 +31,7 @@ describe("chat sandbox provisioning", () => {
       const workspace = path.join(root, "workspace")
 
       yield* applyProvision({
-        request: provisionRequest("workspace", [
+        request: provisionRequest([
           {
             name: "issue-fix",
             files: [
@@ -44,7 +45,6 @@ describe("chat sandbox provisioning", () => {
         ]),
         env: {},
         home,
-        workspace,
       })
 
       const skills = yield* AgentSkills.discover({

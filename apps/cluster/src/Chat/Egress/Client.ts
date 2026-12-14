@@ -90,10 +90,6 @@ export const makeEgressContext = (
               }),
           },
     // A workspace that can't be reached hands out no token: the request goes without one.
-    multicaToken: ask({ op: "multica" }).pipe(
-      Effect.map((token) => (token as string | null) ?? undefined),
-      Effect.catch(withoutCredential("multica")),
-    ),
     githubTokens: (owner) =>
       ask({ op: "tokens", owner }).pipe(
         Effect.map((tokens) => (tokens as GitHubTokens | null) ?? undefined),

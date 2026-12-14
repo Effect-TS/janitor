@@ -11,13 +11,13 @@ import {
   makeChatWorkspace,
   type ChatWorkspaceState,
 } from "../../../src/Chat/Sandbox/Workspace.ts"
-import { ChatSkills, MULTICA_SKILL } from "../../../src/Chat/Sandbox/Skills.ts"
+import { ChatSkills } from "../../../src/Chat/Sandbox/Skills.ts"
 import { makeState } from "./support.ts"
 
 /** A workspace without the bot's credentials: its egress hands out no token. */
 const makeWorkspace = (state: ChatWorkspaceState) =>
   makeChatWorkspace(state).pipe(
-    Effect.provide(Layer.mergeAll(ChatCredentials.disabled, ChatSkills.bundled)),
+    Effect.provide(Layer.mergeAll(ChatCredentials.disabled, ChatSkills.empty)),
   )
 
 const TRIAGE = { name: "triage", files: [{ path: "SKILL.md", content: "" }] }
@@ -31,7 +31,7 @@ const makeSkilledWorkspace = (state: ChatWorkspaceState, counter: { loads: numbe
         Layer.succeed(ChatSkills, {
           load: Effect.sync(() => {
             counter.loads++
-            return [MULTICA_SKILL, TRIAGE]
+            return [TRIAGE]
           }),
         }),
       ),
@@ -42,7 +42,6 @@ const acquireInput = (generation: number) => ({
   sessionId: "slack/T1/C1/1700000000.000100",
   fresh: false,
   generation,
-  multicaWorkspaceId: "workspace",
   startBudget: 60_000,
   warmFor: 1_800_000,
 })
@@ -60,7 +59,7 @@ describe("chat workspace", () => {
       assert.strictEqual(counter.loads, 1)
       assert.deepStrictEqual(
         state.container.provisions.flatMap((request) => request.skills.map((skill) => skill.name)),
-        [MULTICA_SKILL.name, "triage"],
+        ["triage"],
       )
     }),
   )
@@ -83,7 +82,7 @@ describe("chat workspace", () => {
       assert.strictEqual(counter.loads, 2)
       assert.deepStrictEqual(
         state.container.provisions.at(-1)?.skills.map((skill) => skill.name),
-        [MULTICA_SKILL.name, "triage"],
+        ["triage"],
       )
     }),
   )

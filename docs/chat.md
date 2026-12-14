@@ -11,7 +11,7 @@ The bot is off for the whole deployment until `CHAT_AI_API_URL` and `CHAT_AI_API
 - A 👍 reaction, any skin tone, from an admitted user on one of the bot's messages in a thread with a session counts as approval: the session gets it as a message from that user saying they approved, which counts as a mention. So a yes/no question or a request for approval can be answered with a thumbs up. Other reactions, reactions from anyone else and reactions in a thread without a session are ignored, and a reaction never starts a session.
 - A message that passes while a turn is running steers it: the model sees it between its steps. A message that is only "stop" stops the running turn before any model sees it.
 - A message that is only `/model <name>` changes the model for that thread alone: its next turns run on `<name>`, on the same endpoint, key and settings as `CHAT_AI_MODEL`. Other threads and the deployment's default stay as they are. A turn already running keeps the model it started on, resumes included. `/model` alone replies with the thread's model. Any admitted user can send it, with or without a mention, and no model sees it. The name is passed to the endpoint as written and isn't checked first, so a name the endpoint doesn't have fails the thread's next turn. The choice lasts as long as the session. On Slack, put the mention first (`@janitor /model <name>`), because Slack takes a message that starts with `/` as a slash command of its own.
-- Each turn runs clanka in a chat sandbox, a container of its own class so chat can't starve PR review. Nothing is checked out up front: the model clones what it needs into `/workspace/<org>/<repo>`. It can push to any branch except protected ones, open and merge pull requests, and use the `multica` CLI as the Janitor member, for example to hand larger work to a squad as an issue. The egress proxy adds the credentials; the sandbox holds none.
+- Each turn runs clanka in a chat sandbox, a container of its own class so chat can't starve PR review. Nothing is checked out up front: the model clones what it needs into `/workspace/<org>/<repo>`. It can push to unprotected branches, open pull requests and merge them. The egress proxy adds GitHub credentials. For larger work, the bot can file issues through the [Molti MCP server](#molti).
 - The thread gets a status message that the bot edits as the turn goes, with a link to the session's transcript, and then the reply. A plain reply ends the turn.
 - After a turn, the sandbox stays warm for 30 minutes, so a follow-up finds its clones and edits. Durable work is pushed work: anything not pushed is gone once the sandbox is.
 - A turn that loses its sandbox, or is cut off by a restart, resumes on a fresh one, up to three times. The model is told the sandbox is new and to check what it already pushed, opened or commented before redoing a step.
@@ -56,19 +56,16 @@ The reply gate has an eval set, `apps/cluster/scripts/chat-gate-eval-cases.ts`: 
 
 Janitor enforces no spend cap. The 40-minute turn and the 10 sandboxes bound what a turn can spend, and the only cap on the total is the one you give the key: set a credit limit on `CHAT_AI_API_KEY` at the provider if you want one. Once it runs out, model calls fail, and every turn ends as failed with the provider's error category until the limit is raised.
 
-### The bot's GitHub App and Multica member
+### The bot's GitHub App
 
-The bot acts on GitHub as its own App, separate from janitor's, and in Multica as the Janitor member. The egress proxy hands each sandbox their credentials; without them it hands GitHub and Multica none, so the bot can still read public repositories but can't push or reach Multica.
+The bot acts on GitHub as its own App, separate from janitor's. Without the App the bot can read public repositories but can't push.
 
-| Setting                       | Meaning                                                         |
-| ----------------------------- | --------------------------------------------------------------- |
-| `CHAT_GITHUB_APP_ID`          | The bot App's id                                                |
-| `CHAT_GITHUB_APP_PRIVATE_KEY` | The bot App's private key                                       |
-| `CHAT_MULTICA_TOKEN`          | The Janitor member's non-expiring Multica PAT                   |
-| `CHAT_MULTICA_WORKSPACE_ID`   | The Multica workspace the CLI acts in; defaults to Effectful's  |
-| `CHAT_MULTICA_WORKSPACE_SLUG` | That workspace's slug, for issue links; defaults to Effectful's |
+| Setting                       | Meaning                   |
+| ----------------------------- | ------------------------- |
+| `CHAT_GITHUB_APP_ID`          | The bot App's id          |
+| `CHAT_GITHUB_APP_PRIVATE_KEY` | The bot App's private key |
 
-The production App is installed on every repository of Effect-TS and Effectful-Tech, private ones included, with contents, pull requests and issues read and write, and actions, checks, commit statuses and metadata read. The development App is installed only on `Effect-TS/janitor-sandbox`, so a local run never holds write tokens for real repositories. The Janitor member uses the mailbox `tech-ops@effectful.co`. Agents the bot should trigger must be visible to workspace members or list the Janitor user.
+The production App is installed on every repository of Effect-TS and Effectful-Tech, private ones included, with contents, pull requests and issues read and write, and actions, checks, commit statuses and metadata read. The development App is installed only on `Effect-TS/janitor-sandbox`, so a local run never holds write tokens for real repositories.
 
 ### Browser Run
 
@@ -80,7 +77,7 @@ Quick Actions bill browser time only, a few seconds each, against the 10 hours a
 
 ### The bot's skills
 
-Every sandbox gets the `multica-platform` skill bundled with janitor. To give the bot more, point it at a GitHub repository that holds one folder per skill under `.agents/skills`, each with a `SKILL.md` and any supporting files, for example `.agents/skills/triage/SKILL.md`. That is where `npx skills add` installs vendored skills, and custom skills go next to them. Every folder with a valid `SKILL.md` is a skill. A `skills-lock.json` at the repository's root is optional: it helps keep vendored skills up to date, and janitor never reads it. Changes merged there reach every sandbox started after the merge, with no janitor deploy. A warm sandbox keeps the skills it started with, so a session picks up a change once its sandbox is replaced. Effect's deployment sets `CHAT_SKILLS_REPOSITORY` to `Effect-TS/janitor-skills` in Infisical (project `janitor`).
+Point the bot at a GitHub repository that holds one folder per skill under `.agents/skills`, each with a `SKILL.md` and any supporting files, for example `.agents/skills/triage/SKILL.md`. That is where `npx skills add` installs vendored skills, and custom skills go next to them. Every folder with a valid `SKILL.md` is a skill. A `skills-lock.json` at the repository's root is optional: it helps keep vendored skills up to date, and janitor never reads it. Changes merged there reach every sandbox started after the merge, with no janitor deploy. A warm sandbox keeps the skills it started with, so a session picks up a change once its sandbox is replaced. Effect's deployment sets `CHAT_SKILLS_REPOSITORY` to `Effect-TS/janitor-skills` in Infisical (project `janitor`).
 
 | Setting                  | Default            | Meaning                                            |
 | ------------------------ | ------------------ | -------------------------------------------------- |
@@ -88,35 +85,15 @@ Every sandbox gets the `multica-platform` skill bundled with janitor. To give th
 | `CHAT_SKILLS_DIRECTORY`  | `.agents/skills`   | The directory in it that holds the skill folders   |
 | `CHAT_SKILLS_REF`        | the default branch | The branch, tag or commit the skills are read from |
 
-With `CHAT_SKILLS_REPOSITORY` unset, the bot gets only `multica-platform`. A bad value fails the deploy, as other chat settings do.
+With `CHAT_SKILLS_REPOSITORY` unset, the bot gets no skills. A bad value fails the deploy, as other chat settings do.
 
 Janitor reads the repository through its own GitHub App, not the bot's, so install janitor's App on it. Each time a sandbox starts, janitor resolves the ref to a commit and logs the repository and the commit's SHA, so a reply can be traced back to the skills it ran with. The skills are read from GitHub once per commit and kept in memory after that.
 
-- `multica-platform` describes the CLI baked into the image, so it always wins: a folder of that name in the repository is skipped.
 - A folder without a `SKILL.md`, or with a name or file path the sandbox won't accept, is skipped. Names are lowercase letters, digits and dashes. Files directly in the skills directory are ignored.
 - The skills may hold at most 200 files and 1 MiB.
-- When the repository can't be read, for example because the App isn't installed, the repository is missing, GitHub is rate limiting, or the skills are over the cap, the sandbox gets `multica-platform` only and janitor logs a warning. Chat keeps working.
+- When the repository can't be read, for example because the App isn't installed, the repository is missing, GitHub is rate limiting, or the skills are over the cap, the sandbox gets no skills and janitor logs a warning. Chat keeps working.
 
-Whoever can merge to the skills repository is giving instructions to a bot that acts as its GitHub App and Multica member, so protect its branch the way you protect janitor's.
-
-### Keeping the multica CLI and skill in sync
-
-The `Bump multica CLI` workflow runs daily at 05:23 UTC and can be dispatched manually
-from `main`. It updates the CLI version and linux-amd64 checksum in `MulticaCli.ts`,
-then regenerates `MulticaSkill.ts` from the same tag. An unchanged version does nothing;
-a missing checksum fails before either pin is written. The fixed `bump/multica-cli`
-branch has at most one open PR against `main`.
-
-Set repository Actions secrets `MULTICA_BUMP_APP_ID` (the GitHub App's numeric ID) and
-`MULTICA_BUMP_APP_PRIVATE_KEY` (its PEM private key). The App must be installed on
-`Effect-TS/janitor` with Contents and Pull requests read/write. These are repository
-secrets, not Infisical settings. The App token lets the bump PR trigger Check.
-Enable **Allow auto-merge** and require the `check` status on `main`; do not give the
-App a ruleset bypass. Auto-merge then waits for Check, and Deploy ships the merged pin.
-
-To bump locally, run `vp run chat:multica-cli-bump` followed by
-`vp run chat:multica-skill`, and commit both files together. Do not run `multica update`
-in the sandbox or install an unpinned binary while the image builds.
+Protect the skills repository's branch the way you protect janitor's. Anyone who can merge there can give instructions to a bot with GitHub and MCP access.
 
 ## Slack
 
@@ -280,6 +257,12 @@ The panel shows the client form only when Connect asks for a client. To rotate t
 
 The secret is asked for when the snippet runs, so it's never in the command text or the console's history, and the snippet prints only whether the save worked. The prompt shows the secret as plain text while it's open, so don't run it while sharing your screen. Cancelling, or leaving it empty, saves nothing and leaves the current client in place. Click **Connect** only after `Saved.`; anything else means the old client is still stored. Run it from the dashboard's own origin: writes from anywhere else are refused. Don't delete and re-add the server to rotate the secret. Its id would change, and with it the callback URL registered with the provider.
 
+### Molti
+
+Add the workspace's MCP server as `molti` in the dashboard and connect it with access to the intended projects. Keep **Private** on to restrict access to internal Slack channels. Verify the connection by asking Janitor to list projects in an internal channel.
+
+The `issue-fix` skill uses `mcp.molti.list_projects` and `mcp.molti.create_issue`. The selected project's `todo` stage can start work immediately. When Molti is unavailable, Janitor shares a draft in the thread.
+
 ### Zoom
 
 Zoom's MCP server, `https://mcp.zoom.us/mcp/zoom/streamable`, uses OAuth 2.1 with PKCE and supports only clients registered by hand ([Zoom's instructions](https://github.com/zoom/zoom-mcp-plugin-for-claude#connect-your-zoom-account)). Creating the app needs a Zoom account with the admin or developer role.
@@ -311,7 +294,7 @@ The existing Attio Slack bot is separate and unchanged.
 ### Limits
 
 - Every tool is offered, writes and deletes included, with no confirmation of janitor's own. Confirmations a server asks for through its MCP client go unanswered.
-- A turn with MCP servers keeps GitHub, Multica and internet access. Nothing stops their data from leaving through them.
+- A turn with MCP servers keeps GitHub and internet access. Nothing stops their data from leaving through them.
 - Tool results are in the session's transcript, which everyone with Access can read.
 - The channel is checked once per session, so a sharing change goes unnoticed for that session.
 - The sharing flags say nothing about guests: a guest in an internal channel can read the bot's replies there.
@@ -348,7 +331,7 @@ Off for every thread wins over the platform switches. Each change sets one switc
 4. On Discord, keeping private content out of public replies relies on the prompt alone. So does keeping it out of replies in Slack Connect channels, which another organization reads.
 5. There are no caps per person or on pull requests, issues, comments or pushes, and no loop detector. One person can fill the queue, and a confused turn can open many pull requests or issues before someone says "stop" or uses the kill switch. Each turn logs its action count.
 6. Everyone with Access can read every transcript, private Slack channels and private repositories included.
-7. An injected instruction the bot merges into `AGENTS.md`, `CLAUDE.md` or a skill folder is read by every later bot session and Multica agent on that repository.
+7. An injected instruction the bot merges into `AGENTS.md`, `CLAUDE.md` or a skill folder is read by every later bot session and Molti agent on that repository.
 8. After a resume, a comment the bot already posted may be posted again. Repeated pushes, pull requests and merges fail or do nothing.
 
 ## Logs

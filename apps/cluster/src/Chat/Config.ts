@@ -2,7 +2,6 @@ import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as GitHubAppAuth from "../GitHub/AppAuth.ts"
 import { ReasoningEffort } from "../PullRequestReview/Config.ts"
@@ -37,28 +36,6 @@ export const chatCommandTimeout: Config.Config<Duration.Duration> = seconds(
   "CHAT_COMMAND_TIMEOUT_SECONDS",
   300,
 )
-
-/** The Multica workspace the bot is a member of: Effectful's. */
-const DEFAULT_MULTICA_WORKSPACE_ID = "6eac4221-824e-4b2f-8517-546454766676"
-
-/**
- * `CHAT_MULTICA_WORKSPACE_ID`: the Multica workspace the sandbox's `multica`
- * CLI acts in.
- */
-export const chatMulticaWorkspaceId: Config.Config<string> = Config.NonEmptyString(
-  "CHAT_MULTICA_WORKSPACE_ID",
-).pipe(Config.withDefault(DEFAULT_MULTICA_WORKSPACE_ID))
-
-/** The Multica workspace's slug: Effectful's. A slug can't change after creation. */
-const DEFAULT_MULTICA_WORKSPACE_SLUG = "tim-smart-f28a5191"
-
-/**
- * `CHAT_MULTICA_WORKSPACE_SLUG`: the slug of the `CHAT_MULTICA_WORKSPACE_ID`
- * workspace, for the issue links the bot posts.
- */
-export const chatMulticaWorkspaceSlug: Config.Config<string> = Config.NonEmptyString(
-  "CHAT_MULTICA_WORKSPACE_SLUG",
-).pipe(Config.withDefault(DEFAULT_MULTICA_WORKSPACE_SLUG))
 
 /**
  * `CHAT_SANDBOX_WARM_SECONDS`: how long a session's sandbox stays warm after
@@ -107,10 +84,9 @@ export const chatSandboxConfig = Config.all({
   abandonAfter: chatTurnDeadline.pipe(
     Config.map((deadline) => Duration.sum(deadline, ABANDON_MARGIN)),
   ),
-  multicaWorkspaceId: chatMulticaWorkspaceId,
 })
 
-/** The repository the chat bot's skills come from, besides the bundled `multica-platform` (EFF-3085). */
+/** The repository the chat bot's skills come from (EFF-3085). */
 export interface ChatSkillsSettings {
   /** `CHAT_SKILLS_REPOSITORY`: the repository, as `owner/name`. */
   readonly repository: string
@@ -125,9 +101,8 @@ const RepositoryName = Schema.String.check(
 )
 
 /**
- * The chat skills repository settings; none until `CHAT_SKILLS_REPOSITORY` is
- * set, and then the bot gets only `multica-platform`. Read at the Worker's
- * init, so alchemy binds them.
+ * Read at Worker init so alchemy binds the settings. Without
+ * `CHAT_SKILLS_REPOSITORY`, the sandbox starts without skills.
  */
 export const chatSkillsConfig: Config.Config<Option.Option<ChatSkillsSettings>> = Config.option(
   Config.all({
@@ -151,8 +126,6 @@ export const chatSandboxInit: Effect.Effect<void> = Effect.ignore(chatSandboxCon
 export interface ChatEgressSecrets {
   /** `CHAT_GITHUB_APP_ID` and `CHAT_GITHUB_APP_PRIVATE_KEY`: the bot's own GitHub App. */
   readonly app: Option.Option<GitHubAppAuth.GitHubAppCredentials>
-  /** `CHAT_MULTICA_TOKEN`: the Janitor Multica user's PAT. */
-  readonly multicaToken: Option.Option<Redacted.Redacted<string>>
 }
 
 /**
@@ -168,7 +141,6 @@ export const chatEgressSecrets: Config.Config<ChatEgressSecrets> = Config.all({
       }),
     ),
   ),
-  multicaToken: Config.option(Config.Redacted("CHAT_MULTICA_TOKEN")),
 })
 
 /**
@@ -238,7 +210,6 @@ export const chatSessionConfig = Config.all({
   retention: count("CHAT_SESSION_RETENTION_DAYS", 30).pipe(Config.map(Duration.days)),
   /** `PUBLIC_ORIGIN`: the web app, for the status message's transcript link. */
   publicOrigin: Config.option(Config.NonEmptyString("PUBLIC_ORIGIN")),
-  multicaWorkspaceSlug: chatMulticaWorkspaceSlug,
 })
 
 /**

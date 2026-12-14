@@ -19,7 +19,6 @@ import {
  *   in an org the bot App is installed on: refuses what the policy refuses,
  *   puts the org's read token on git fetches, REST GETs and GraphQL queries,
  *   and its write token on everything else.
- * - `api.multica.ai`: adds the Janitor user's PAT, with no path filter.
  * - `browser-run.internal`: never leaves the Worker. While the turn holds the
  *   sandbox, a `POST /<action>` for one of Browser Run's Quick Actions,
  *   matched exactly, is answered by the Worker's `BROWSER` binding with the
@@ -103,12 +102,6 @@ export interface ChatEgress {
    */
   readonly githubTokens: (owner: string) => Effect.Effect<GitHubTokens | undefined>
   /**
-   * `CHAT_MULTICA_TOKEN`, the Janitor user's PAT, while the turn holds the
-   * sandbox; `undefined` between turns or when unset, and then Multica gets
-   * none.
-   */
-  readonly multicaToken: Effect.Effect<string | undefined>
-  /**
    * The Worker's `BROWSER` binding, or `undefined` when `CHAT_BROWSER_RUN`
    * turned it off, and then every Browser Run request is refused. The
    * entrypoint's binding first asks the workspace whether the turn still
@@ -128,7 +121,6 @@ const GITHUB_HOSTS: ReadonlySet<string> = new Set([
   "api.github.com",
   "uploads.github.com",
 ])
-const MULTICA_HOST = "api.multica.ai"
 /** The sandbox's name for Browser Run. Only the egress proxy answers it. */
 export const BROWSER_RUN_HOST = "browser-run.internal"
 /** The Quick Actions the binding runs, the only paths on `BROWSER_RUN_HOST` that get through. */
@@ -682,14 +674,14 @@ const UPSTREAM_ERROR_HEADERS = [
 ] as const
 
 /**
- * Logs an upstream error on a GitHub or Multica request with the credential
+ * Logs an upstream error on a GitHub request with the credential
  * that was actually sent. Never the token, the body or the request headers,
  * and no query string.
  */
 const logUpstreamError = (
   request: Request,
   url: URL,
-  credential: "read" | "write" | "multica" | "browser-run" | "none",
+  credential: "read" | "write" | "browser-run" | "none",
   response: Response,
 ) => {
   if (!isUpstreamError(response.status)) return Effect.void
@@ -777,13 +769,6 @@ export const handleChatEgress = (request: Request, egress: ChatEgress): Effect.E
             }),
       )
 
-    if (url.protocol === "https:" && url.hostname === MULTICA_HOST) {
-      const token = yield* egress.multicaToken
-      if (token !== undefined) headers.set("authorization", `Bearer ${token}`)
-      const response = yield* forward()
-      yield* logUpstreamError(request, url, token === undefined ? "none" : "multica", response)
-      return response
-    }
     if (url.hostname === BROWSER_RUN_HOST) {
       const answered = yield* quickAction(request, url, egress).pipe(
         Effect.catchTag("Refused", (refused) =>
