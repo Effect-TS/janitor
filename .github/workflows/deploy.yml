@@ -36,7 +36,7 @@ jobs:
           github.event.workflow_run.head_repository.full_name == github.repository
         )
       )
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-linux-default
     timeout-minutes: 20
     environment: production
     permissions:
